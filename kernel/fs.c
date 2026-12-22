@@ -405,13 +405,15 @@ ireclaim(int dev)
 static uint
 bmap(struct inode *ip, uint bn)
 {
-  uint addr, *a;
-  struct buf *bp;
+  uint addr, *a, *a1, *a2, first, second;
+  struct buf *bp, *bp1, *bp2;
 
-  if(bn < NDIRECT){
-    if((addr = ip->addrs[bn]) == 0){
+  if (bn < NDIRECT)
+  {
+    if ((addr = ip->addrs[bn]) == 0)
+    {
       addr = balloc(ip->dev);
-      if(addr == 0)
+      if (addr == 0)
         return 0;
       ip->addrs[bn] = addr;
     }
@@ -419,19 +421,23 @@ bmap(struct inode *ip, uint bn)
   }
   bn -= NDIRECT;
 
-  if(bn < NINDIRECT){
+  if (bn < NINDIRECT)
+  {
     // Load indirect block, allocating if necessary.
-    if((addr = ip->addrs[NDIRECT]) == 0){
+    if ((addr = ip->addrs[NDIRECT]) == 0)
+    {
       addr = balloc(ip->dev);
-      if(addr == 0)
+      if (addr == 0)
         return 0;
       ip->addrs[NDIRECT] = addr;
     }
     bp = bread(ip->dev, addr);
-    a = (uint*)bp->data;
-    if((addr = a[bn]) == 0){
+    a = (uint *)bp->data;
+    if ((addr = a[bn]) == 0)
+    {
       addr = balloc(ip->dev);
-      if(addr){
+      if (addr)
+      {
         a[bn] = addr;
         log_write(bp);
       }
@@ -439,7 +445,49 @@ bmap(struct inode *ip, uint bn)
     brelse(bp);
     return addr;
   }
-
+  bn -= NINDIRECT;
+  if (bn < NDINDIRECT)
+  {
+    first = bn / NINDIRECT;
+    second = bn % NINDIRECT;
+    if ((addr = ip->addrs[NDIRECT + 1]) == 0)
+    {
+      addr = balloc(ip->dev);
+      if (addr == 0)
+        return 0;
+      ip->addrs[NDIRECT + 1] = addr;
+    }
+    bp1 = bread(ip->dev, addr);
+    a1 = (uint *)bp1->data;
+    if ((addr = a1[first]) == 0)
+    {
+      addr = balloc(ip->dev);
+      if (addr == 0)
+      {
+        brelse(bp1);
+        return 0;
+      }
+      a1[first] = addr;
+      log_write(bp1);
+    }
+    bp2 = bread(ip->dev, addr);
+    a2 = (uint *)bp2->data;
+    if ((addr = a2[second]) == 0)
+    {
+      addr = balloc(ip->dev);
+      if (addr == 0)
+      {
+        brelse(bp2);
+        brelse(bp1);
+        return 0;
+      }
+      a2[second] = addr;
+      log_write(bp2);
+    }
+    brelse(bp2);
+    brelse(bp1);
+    return addr;
+  }
   panic("bmap: out of range");
 }
 
